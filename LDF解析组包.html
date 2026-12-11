@@ -1,0 +1,1879 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LDF 解析与报文控制台</title>
+
+<!-- 主题预加载，避免闪烁 -->
+<script>
+(function(){
+  try {
+    var pref = localStorage.getItem('ldf-theme-pref');
+    if (!pref) {
+      var old = localStorage.getItem('ldf-theme');
+      if (old === 'night' || old === 'cyber') pref = 'dark';
+      else if (old === 'default' || old === 'modern' || old === 'apple') pref = 'light';
+      else pref = 'auto';
+    }
+    var theme = pref;
+    if (pref === 'auto') {
+      theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-theme-pref', pref);
+  } catch(e) {
+    document.documentElement.setAttribute('data-theme', 'light');
+    document.documentElement.setAttribute('data-theme-pref', 'auto');
+  }
+})();
+</script>
+
+<style>
+/* ============ 主题变量 ============ */
+:root {
+  color-scheme: light;
+  --bg: #f5f5f7;
+  --card: #ffffff;
+  --text: #1d1d1f;
+  --text-strong: #1d1d1f;
+  --text-soft: #6e6e73;
+  --muted: #86868b;
+  --line: #e3e3e6;
+  --line-soft: #f0f0f2;
+  --primary: #0071e3;
+  --primary-hover: #0077ed;
+  --primary-soft: rgba(0, 113, 227, 0.10);
+  --primary-glow: rgba(0, 113, 227, 0.25);
+  --success: #34c759;
+  --danger: #ff3b30;
+  --bg-soft: #fbfbfd;
+  --bg-hover: #f2f7ff;
+  --info-bg: #f0f0f2;
+  --border-input: #d2d2d7;
+  --btn-bg: #f5f5f7;
+  --btn-text: #1d1d1f;
+  --btn-hover-bg: #e8e8ed;
+  --used-bit: #e5e5ea;
+  --free-bit: #ffffff;
+  --free-bit-active: #0071e3;
+  --bit-1: #0071e3;
+  --bit-0: #e5e5ea;
+  --result-bg: rgba(255, 255, 255, 0.9);
+  --result-text: #1d1d1f;
+  --result-label: #86868b;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
+  --shadow-md: 0 4px 20px rgba(0,0,0,0.06);
+  --decode-bg: #f5f9ff;
+  --decode-border: rgba(0,113,227,0.15);
+  --invalid-bg: #fff2f1;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --card: #1c1c1e;
+  --text: #f5f5f7;
+  --text-strong: #ffffff;
+  --text-soft: #a1a1a6;
+  --muted: #86868b;
+  --line: #38383a;
+  --line-soft: #2c2c2e;
+  --primary: #0a84ff;
+  --primary-hover: #409cff;
+  --primary-soft: rgba(10, 132, 255, 0.15);
+  --primary-glow: rgba(10, 132, 255, 0.35);
+  --success: #30d158;
+  --danger: #ff453a;
+  --bg-soft: #1c1c1e;
+  --bg-hover: #2c2c2e;
+  --info-bg: #2c2c2e;
+  --border-input: #48484a;
+  --btn-bg: #2c2c2e;
+  --btn-text: #f5f5f7;
+  --btn-hover-bg: #3a3a3c;
+  --used-bit: #2c2c2e;
+  --free-bit: #3a3a3c;
+  --free-bit-active: #0a84ff;
+  --bit-1: #0a84ff;
+  --bit-0: #2c2c2e;
+  --result-bg: rgba(28, 28, 30, 0.72);
+  --result-text: #f5f5f7;
+  --result-label: #86868b;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
+  --shadow-md: 0 4px 20px rgba(0,0,0,0.4);
+  --decode-bg: #0a1a2e;
+  --decode-border: rgba(10,132,255,0.25);
+  --invalid-bg: rgba(255,69,58,0.15);
+}
+
+/* ============ 基础 ============ */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+               "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.6;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.wrap { width: 95%; max-width: 1600px; margin: 0 auto; padding: 40px 20px 140px; }
+
+/* ============ 顶部 ============ */
+.header { text-align: center; margin-bottom: 28px; }
+.header h1 { margin: 0 0 8px; font-size: 28px; font-weight: 600; letter-spacing: -0.025em; }
+.header p { margin: 0; color: var(--muted); font-size: 14px; }
+
+/* ============ 主题选择 ============ */
+.theme-selector {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  font-size: 13px;
+}
+.theme-selector label {
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.theme-selector select {
+  padding: 4px 8px;
+  border: 1px solid var(--border-input);
+  border-radius: 8px;
+  background: var(--bg-soft);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  .theme-selector { top: 10px; right: 10px; padding: 4px 8px; }
+  .theme-selector label { display: none; }
+}
+
+/* ============ 标签页 ============ */
+.tabs { display: flex; justify-content: center; gap: 8px; margin-bottom: 24px; }
+.tab-btn {
+  padding: 10px 28px;
+  font-size: 15px;
+  font-weight: 600;
+  border: none;
+  background: transparent;
+  color: var(--text-soft);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.2s;
+  outline: none;
+}
+.tab-btn:hover { background: var(--bg-hover); color: var(--text); }
+.tab-btn.active {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 2px 12px var(--primary-glow);
+}
+
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
+/* ============ 区块 ============ */
+.section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px;
+  margin-bottom: 24px;
+  box-shadow: var(--shadow-md);
+  transition: background-color 0.25s, border-color 0.25s;
+}
+.section h2 {
+  margin: 0 0 16px;
+  font-size: 17px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line-soft);
+  padding-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ============ 上传区 ============ */
+.drop-zone {
+  border: 2px dashed var(--border-input);
+  border-radius: 16px;
+  padding: 32px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: var(--bg-soft);
+}
+.drop-zone:hover, .drop-zone.dragover {
+  border-color: var(--primary);
+  background: var(--bg-hover);
+}
+.drop-zone p { margin: 0; color: var(--muted); font-size: 14px; }
+.drop-zone strong { color: var(--primary); font-weight: 600; }
+.file-input { display: none; }
+
+/* ============ 筛选 ============ */
+.form-group { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.form-item { display: flex; align-items: center; gap: 8px; }
+.form-item label { font-weight: 600; font-size: 14px; white-space: nowrap; }
+.form-item select {
+  padding: 8px 12px;
+  border: 1px solid var(--border-input);
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
+  min-width: 200px;
+  background: var(--card);
+  color: var(--text);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.form-item select:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+#frameSelect, #decodeFrameSelect { min-width: 380px; }
+
+/* ============ 信号网格 ============ */
+.signal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+/* ============ 信号卡片 ============ */
+.signal-card {
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  padding: 14px;
+  background: var(--bg-soft);
+  display: flex;
+  flex-direction: column;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.signal-card:focus-within {
+  border-color: var(--primary);
+  background: var(--bg-hover);
+}
+.signal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 10px;
+  gap: 8px;
+}
+.signal-title-area { display: flex; flex-direction: column; min-width: 0; }
+.signal-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-strong);
+  word-break: break-all;
+}
+.signal-info {
+  font-size: 11px;
+  color: var(--text-soft);
+  background: var(--info-bg);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  margin-top: 6px;
+  width: fit-content;
+}
+
+/* ============ 进制切换 ============ */
+.btn-toggle-mode {
+  padding: 3px 10px;
+  font-size: 12px;
+  border: 1px solid var(--border-input);
+  background: var(--btn-bg);
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 600;
+  transition: all 0.15s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.btn-toggle-mode:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+/* ============ 输入区 ============ */
+.input-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
+}
+.input-number {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-input);
+  border-radius: 10px;
+  font-size: 15px;
+  font-family: "SF Mono", ui-monospace, "Consolas", monospace;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  background: var(--card);
+  color: var(--text);
+}
+.input-number:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.input-number.invalid {
+  border-color: var(--danger);
+  background-color: var(--invalid-bg);
+}
+
+/* ============ 多字节输入 ============ */
+.multi-byte-container {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.byte-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.byte-item input {
+  width: 100%;
+  text-align: center;
+  font-family: "SF Mono", ui-monospace, "Consolas", monospace;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+  padding: 8px 0;
+  border: 1px solid var(--border-input);
+  border-radius: 8px;
+  text-transform: uppercase;
+  outline: none;
+  background: var(--card);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.byte-item input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.byte-item input.invalid {
+  border-color: var(--danger);
+  background-color: var(--invalid-bg);
+}
+.byte-item span {
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 4px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+/* ============ 快捷按钮 ============ */
+.quick-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.quick-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  background: var(--btn-bg);
+  border: 1px solid var(--border-input);
+  border-radius: 999px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s;
+  color: var(--btn-text);
+  font-weight: 500;
+}
+.quick-btn:hover {
+  background: var(--btn-hover-bg);
+  border-color: var(--primary);
+}
+.quick-btn.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+/* ============ 未定义位 ============ */
+#reservedBitsSection { display: none; margin-top: 28px; }
+.bitmap-toolbar {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.btn-small {
+  padding: 5px 14px;
+  font-size: 13px;
+  border: 1px solid var(--border-input);
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-weight: 500;
+}
+.btn-small:hover {
+  background: var(--btn-hover-bg);
+  border-color: var(--primary);
+}
+.bitmap-hint { font-size: 12px; color: var(--muted); }
+
+.byte-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  background: var(--bg-soft);
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-soft);
+  flex-wrap: wrap;
+}
+.byte-label {
+  font-weight: 600;
+  font-size: 13px;
+  width: 60px;
+  color: var(--text-soft);
+  flex-shrink: 0;
+}
+.bit-group { display: flex; gap: 4px; flex-wrap: wrap; }
+.bit-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border-input);
+  background: var(--free-bit);
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.1s;
+  font-family: "SF Mono", ui-monospace, monospace;
+  font-weight: 600;
+  color: var(--text-soft);
+  user-select: none;
+}
+.bit-btn:hover:not(.used) { border-color: var(--primary); }
+.bit-btn.active {
+  background: var(--free-bit-active);
+  color: #fff;
+  border-color: var(--free-bit-active);
+}
+.bit-btn.used {
+  background: var(--used-bit);
+  color: var(--muted);
+  cursor: not-allowed;
+  border-color: var(--used-bit);
+}
+
+/* ============ 解析 ============ */
+.decode-input-group {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.decode-input-group input {
+  flex: 1;
+  min-width: 280px;
+  padding: 12px 16px;
+  font-family: "SF Mono", ui-monospace, "Consolas", monospace;
+  font-size: 16px;
+  letter-spacing: 1px;
+  border: 1px solid var(--border-input);
+  border-radius: 12px;
+  text-transform: uppercase;
+  outline: none;
+  background: var(--card);
+  color: var(--text);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.decode-input-group input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.btn-decode,
+.btn-clear {
+  padding: 12px 24px;
+  font-size: 15px;
+  font-weight: 600;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.btn-decode { background: var(--success); color: #fff; }
+.btn-decode:hover { filter: brightness(1.05); }
+.btn-clear {
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  border: 1px solid var(--border-input);
+}
+.btn-clear:hover { background: var(--btn-hover-bg); }
+
+.decode-hint {
+  font-size: 12px;
+  color: var(--primary);
+  min-height: 16px;
+  margin-bottom: 20px;
+  padding-left: 4px;
+  font-weight: 500;
+}
+
+.decode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.decode-card {
+  border: 1px solid var(--decode-border);
+  background: var(--decode-bg);
+  border-radius: 14px;
+  padding: 14px;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.decode-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed var(--decode-border);
+  padding-bottom: 10px;
+}
+.decode-card-header .signal-info { margin-top: 6px; }
+.decode-val-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 4px;
+  font-family: "SF Mono", ui-monospace, "Consolas", monospace;
+  gap: 8px;
+}
+.decode-val-row span:first-child { color: var(--text-soft); flex-shrink: 0; }
+.decode-val-row span:last-child {
+  font-weight: 600;
+  color: var(--primary);
+  word-break: break-all;
+  text-align: right;
+}
+.decode-val-row.desc-row span:last-child {
+  color: var(--success);
+  font-family: inherit;
+}
+
+/* 解析位图 */
+.decode-bit-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "SF Mono", ui-monospace, monospace;
+  font-weight: 600;
+  font-size: 11px;
+  cursor: default;
+  user-select: none;
+}
+.decode-bit-btn.val-1 { background: var(--bit-1); color: #fff; border: 1px solid var(--bit-1); }
+.decode-bit-btn.val-0 { background: var(--bit-0); color: var(--text-soft); border: 1px solid var(--border-input); }
+.decode-bit-btn.used { opacity: 0.45; border-style: dashed; }
+
+/* ============ 底部结果 - 毛玻璃 ============ */
+.result-box {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--result-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  color: var(--result-text);
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -4px 20px rgba(0,0,0,0.05);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+  transition: background-color 0.3s;
+}
+.result-inner {
+  width: 95%;
+  max-width: 1600px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.result-label {
+  font-size: 12px;
+  color: var(--result-label);
+  font-weight: 600;
+  white-space: nowrap;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.hex-display {
+  font-family: "SF Mono", ui-monospace, "Consolas", monospace;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  flex: 1;
+  word-break: break-all;
+  color: var(--result-text);
+}
+
+/* ============ 底部操作 ============ */
+.action-area {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.chk-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-soft);
+  cursor: pointer;
+  user-select: none;
+}
+.chk-label input {
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+.btn-bottom {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+.btn-copy { background: var(--primary); color: #fff; }
+.btn-copy:hover { background: var(--primary-hover); }
+.btn-reset {
+  background: var(--btn-bg);
+  color: var(--btn-text);
+  border: 1px solid var(--border-input);
+}
+.btn-reset:hover { background: var(--btn-hover-bg); }
+
+/* ============ 页脚 ============ */
+.page-footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 40px;
+  padding-bottom: 20px;
+  letter-spacing: 1px;
+}
+#easterEggTrigger {
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.3s;
+}
+
+/* ============ 彩蛋动画 ============ */
+@keyframes floatUp {
+  0% { transform: translate(-50%, -50%) scale(0.5) rotate(0deg); opacity: 1; }
+  100% { transform: translate(-50%, -150%) scale(1.5) rotate(20deg); opacity: 0; }
+}
+.heart-emoji {
+  position: fixed;
+  pointer-events: none;
+  color: #ff69b4;
+  text-shadow: 0 0 5px rgba(255, 105, 180, 0.5);
+  animation: floatUp 1s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+  z-index: 9999;
+}
+
+/* ============ 深色模式微调 ============ */
+[data-theme="dark"] .drop-zone:hover,
+[data-theme="dark"] .drop-zone.dragover { background: var(--bg-hover); }
+[data-theme="dark"] .result-box { box-shadow: 0 -4px 20px rgba(0,0,0,0.4); }
+
+/* ============ 移动端 ============ */
+@media (max-width: 600px) {
+  .wrap { padding: 20px 12px 140px; }
+  .header h1 { font-size: 22px; }
+  .tabs { gap: 4px; }
+  .tab-btn { padding: 8px 18px; font-size: 14px; }
+  .section { padding: 16px; border-radius: 14px; }
+  #frameSelect, #decodeFrameSelect { min-width: 100%; }
+  .form-item { flex: 1 1 100%; }
+  .form-item select { width: 100%; }
+  .hex-display { font-size: 16px; letter-spacing: 2px; }
+  .result-label { display: none; }
+  .action-area { gap: 8px; }
+  .btn-bottom { padding: 8px 14px; font-size: 13px; }
+  .chk-label { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- 主题选择 -->
+<div class="theme-selector">
+  <label for="themeSelect">主题</label>
+  <select id="themeSelect" onchange="setThemePref(this.value)">
+    <option value="light">浅色</option>
+    <option value="dark">深色</option>
+    <option value="auto">跟随系统</option>
+  </select>
+</div>
+
+<div class="wrap">
+  <div class="header">
+    <h1>LDF 组包解析</h1>
+    <p>V1.0</p>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('builder')" id="tabBtnBuilder">报文组包</button>
+    <button class="tab-btn" onclick="switchTab('decoder')" id="tabBtnDecoder">报文解析</button>
+  </div>
+
+  <!-- 上传区 -->
+  <div class="section">
+    <div class="drop-zone" id="dropZone">
+      <p>点击选择或拖拽 <strong>.ldf</strong> 文件到此处</p>
+      <input type="file" id="fileInput" class="file-input" accept=".ldf,.txt">
+    </div>
+  </div>
+
+  <!-- 组包 -->
+  <div id="tab-builder" class="tab-content active">
+    <div class="section" id="builderSelectorGroup" style="display: none;">
+      <div class="form-group">
+        <div class="form-item">
+          <label>节点 (Node):</label>
+          <select id="nodeSelect" onchange="populateFrameSelect()"></select>
+        </div>
+        <div class="form-item">
+          <label>报文 (Frame):</label>
+          <select id="frameSelect" onchange="renderSignals()"></select>
+        </div>
+      </div>
+    </div>
+
+    <div class="section" id="signalSection" style="display: none;">
+      <h2 id="frameTitle">信号设置</h2>
+      <div class="signal-grid" id="signalContainer"></div>
+
+      <div id="reservedBitsSection">
+        <h2>未定义位 / 保留位（默认置 1）</h2>
+        <div class="bitmap-toolbar">
+          <button class="btn-small" onclick="setAllReservedBits(1)">全部置 1</button>
+          <button class="btn-small" onclick="setAllReservedBits(0)">全部置 0</button>
+          <span class="bitmap-hint">灰色=已占用，蓝色=当前置 1</span>
+        </div>
+        <div id="byteContainer"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 解析 -->
+  <div id="tab-decoder" class="tab-content">
+    <div class="section" id="decoderSection" style="display: none;">
+      <h2>报文解析</h2>
+      <div class="form-group" style="margin-bottom: 20px;">
+        <div class="form-item">
+          <label>报文 (Frame):</label>
+          <select id="decodeFrameSelect" onchange="renderDecodeView()"></select>
+        </div>
+      </div>
+
+      <div class="decode-input-group">
+        <input type="text" id="decodeInput"
+               placeholder="输入 HEX 数据（不足自动补0）"
+               oninput="validateDecodeInput(this)">
+        <button class="btn-decode" onclick="executeDecode()">解析报文</button>
+        <button class="btn-clear" onclick="clearDecode()">清空</button>
+      </div>
+
+      <div class="decode-hint" id="decodeHint"></div>
+
+      <h2 style="font-size: 15px; margin-top: 24px;">信号解析结果</h2>
+      <div class="decode-grid" id="decodeSignalContainer"></div>
+
+      <h2 style="font-size: 15px; margin-top: 24px;">全位图状态</h2>
+      <div class="bitmap-toolbar">
+        <span class="bitmap-hint">蓝色为 1，灰色为 0；虚线框为未定义保留位</span>
+      </div>
+      <div id="decodeByteContainer"></div>
+    </div>
+  </div>
+
+  <footer class="page-footer">
+    Designed by <strong id="easterEggTrigger">xiao kou</strong>
+  </footer>
+</div>
+
+<!-- 底部结果 -->
+<div class="result-box" id="builderResultBox">
+  <div class="result-inner">
+    <div class="result-label">报文 HEX</div>
+    <div id="hexResult" class="hex-display">--</div>
+    <div class="action-area">
+      <label class="chk-label">
+        <input type="checkbox" id="chkIncludeId"> 带 ID
+      </label>
+      <button class="btn-bottom btn-copy" id="copyBtn" onclick="copyHex()">复制报文</button>
+      <button class="btn-bottom btn-reset" onclick="resetValues()">复位</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================= 主题 ================= */
+const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+
+function getThemePref() {
+  try { return localStorage.getItem('ldf-theme-pref') || 'auto'; } catch(e) { return 'auto'; }
+}
+
+function applyTheme(pref) {
+  let theme = pref;
+  if (pref === 'auto') {
+    theme = themeMedia.matches ? 'dark' : 'light';
+  }
+  document.documentElement.setAttribute('data-theme', theme);
+  document.documentElement.setAttribute('data-theme-pref', pref);
+}
+
+function setThemePref(pref) {
+  try { localStorage.setItem('ldf-theme-pref', pref); } catch(e) {}
+  applyTheme(pref);
+}
+
+function handleThemeChange() {
+  if (getThemePref() === 'auto') applyTheme('auto');
+}
+if (themeMedia.addEventListener) {
+  themeMedia.addEventListener('change', handleThemeChange);
+} else if (themeMedia.addListener) {
+  themeMedia.addListener(handleThemeChange);
+}
+
+(function initTheme() {
+  const pref = getThemePref();
+  const sel = document.getElementById('themeSelect');
+  if (sel) sel.value = pref;
+  applyTheme(pref);
+})();
+
+/* ================= 业务状态 ================= */
+let ldfData = { frames: {}, signals: {}, encodings: {}, representations: {}, allNodes: new Set() };
+let currentFrameName = '';
+let currentFrameLength = 0;
+let reservedBits = {};
+let usedBitsMap = [];
+let signalModes = {};
+
+/* ================= 文件上传 ================= */
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+
+dropZone.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', (e) => {
+  if (e.target.files.length) handleFile(e.target.files[0]);
+});
+
+function handleFile(file) {
+  const fileName = file.name.toLowerCase();
+  if (!fileName.endsWith('.ldf') && !fileName.endsWith('.txt')) {
+    alert('文件格式错误：请上传 .ldf 文件（或作为纯文本的 .txt）');
+    fileInput.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    parseLDF(e.target.result);
+    dropZone.innerHTML = `
+      <p style="color: var(--success); font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"
+             stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        <span>已加载：${file.name}</span>
+      </p>`;
+    document.getElementById('builderSelectorGroup').style.display = 'block';
+    document.getElementById('decoderSection').style.display = 'block';
+  };
+  reader.readAsText(file);
+}
+
+function extractBlock(text, startKeyword, endKeywords) {
+  let startIndex = text.indexOf(startKeyword);
+  if (startIndex === -1) return '';
+  startIndex += startKeyword.length;
+  let endIndex = text.length;
+  for (const kw of endKeywords) {
+    const idx = text.indexOf(kw, startIndex);
+    if (idx !== -1 && idx < endIndex) endIndex = idx;
+  }
+  return text.substring(startIndex, endIndex);
+}
+
+function parseLDF(text) {
+  ldfData = { frames: {}, signals: {}, encodings: {}, representations: {}, allNodes: new Set() };
+  signalModes = {};
+  const cleanText = text.replace(/\/\*[\s\S]*?\*\//g, '');
+
+  const signalsBlock = extractBlock(cleanText, 'Signals {', ['Diagnostic_signals', 'Frames']);
+  const framesBlock = extractBlock(cleanText, 'Frames {', ['Diagnostic_frames', 'Node_attributes', 'Schedule_tables']);
+  const encTypesBlock = extractBlock(cleanText, 'Signal_encoding_types {', ['Signal_representation']);
+  const reprBlock = extractBlock(cleanText, 'Signal_representation {', ['Signal_encoding_types']);
+
+  if (signalsBlock) {
+    signalsBlock.split(';').forEach(line => {
+      if (!line.trim()) return;
+      const match = line.match(/(\w+)\s*:\s*(\d+)\s*,\s*(\{[^}]*\}|\d+)\s*,\s*(.*)/);
+      if (match) {
+        const name = match[1];
+        const length = parseInt(match[2], 10);
+        const nodesStr = match[4];
+        const validNodes = nodesStr.split(',').map(n => n.trim()).filter(n => n && isNaN(n));
+        if (validNodes.length > 0) {
+          const publisher = validNodes[0];
+          const subscribers = validNodes.slice(1);
+          ldfData.signals[name] = { length, publisher, subscribers };
+          ldfData.allNodes.add(publisher);
+          subscribers.forEach(sub => ldfData.allNodes.add(sub));
+        }
+      }
+    });
+  }
+
+  if (encTypesBlock) {
+    const encRegex = /(\w+)\s*\{([\s\S]*?)\}/g;
+    let encMatch;
+    while ((encMatch = encRegex.exec(encTypesBlock)) !== null) {
+      const encName = encMatch[1].trim();
+      const body = encMatch[2];
+      const options = [];
+      const logRegex = /logical_value,\s*(\d+),\s*"([^"]+)"/g;
+      let logMatch;
+      while ((logMatch = logRegex.exec(body)) !== null) {
+        options.push({ val: parseInt(logMatch[1], 10), text: logMatch[2].trim() });
+      }
+      if (options.length > 0) {
+        ldfData.encodings[encName] = { logicals: options };
+      }
+    }
+  }
+
+  if (reprBlock) {
+    reprBlock.split(';').forEach(line => {
+      if (!line.trim()) return;
+      const parts = line.split(':');
+      if (parts.length === 2) {
+        const encName = parts[0].trim();
+        const sigNames = parts[1].split(',').map(s => s.trim());
+        sigNames.forEach(sigName => {
+          ldfData.representations[sigName] = encName;
+        });
+      }
+    });
+  }
+
+  if (framesBlock) {
+    const frameRegex = /(\w+)\s*:\s*(0x[0-9A-Fa-f]+|\d+)\s*,\s*(\w+)\s*,\s*(\d+)\s*\{([\s\S]*?)\}/g;
+    let match;
+    while ((match = frameRegex.exec(framesBlock)) !== null) {
+      const frameName = match[1];
+      const framePublisher = match[3];
+      const rawIdStr = match[2].trim();
+      const frameId = rawIdStr.toLowerCase().startsWith('0x')
+        ? rawIdStr.toUpperCase()
+        : '0x' + parseInt(rawIdStr, 10).toString(16).toUpperCase().padStart(2, '0');
+      // 保留 LDF 中真实长度（不再强制截断为 8 字节，上限 64）
+      let frameLength = parseInt(match[4], 10);
+      if (isNaN(frameLength) || frameLength < 1 || frameLength > 64) frameLength = 8;
+
+      const sigListStr = match[5];
+      const frameSignals = [];
+      const relatedNodes = new Set();
+      relatedNodes.add(framePublisher);
+
+      sigListStr.split(';').forEach(sigLine => {
+        if (!sigLine.trim()) return;
+        const parts = sigLine.split(',');
+        if (parts.length >= 2) {
+          const sigName = parts[0].trim();
+          const startBit = parseInt(parts[1].trim(), 10);
+          if (ldfData.signals[sigName]) {
+            const sigDef = ldfData.signals[sigName];
+            frameSignals.push({ name: sigName, start: startBit, len: sigDef.length });
+            sigDef.subscribers.forEach(sub => relatedNodes.add(sub));
+          }
+        }
+      });
+
+      ldfData.frames[frameName] = {
+        id: frameId,
+        length: frameLength,
+        publisher: framePublisher,
+        relatedNodes,
+        signals: frameSignals
+      };
+    }
+  }
+
+  populateNodeSelect();
+  populateDecodeSelect();
+}
+
+/* ================= UI 渲染 ================= */
+function populateNodeSelect() {
+  const nodeSelect = document.getElementById('nodeSelect');
+  nodeSelect.innerHTML = '<option value="ALL">--- 全部节点 ---</option>';
+  Array.from(ldfData.allNodes)
+    .filter(n => n && n.length > 0 && isNaN(n))
+    .sort()
+    .forEach(node => {
+      const option = document.createElement('option');
+      option.value = node;
+      option.innerText = node;
+      nodeSelect.appendChild(option);
+    });
+  populateFrameSelect();
+}
+
+function populateFrameSelect() {
+  const selectedNode = document.getElementById('nodeSelect').value;
+  const frameSelect = document.getElementById('frameSelect');
+  frameSelect.innerHTML = '';
+  let hasFrames = false;
+
+  Object.keys(ldfData.frames).forEach(name => {
+    const frame = ldfData.frames[name];
+    if (selectedNode === 'ALL' || frame.relatedNodes.has(selectedNode)) {
+      const option = document.createElement('option');
+      option.value = name;
+      const roleText = frame.publisher === selectedNode ? ' (发送)' : (selectedNode !== 'ALL' ? ' (接收)' : '');
+      option.innerText = `${name} [${frame.id}] (${frame.length}B)${roleText}`;
+      frameSelect.appendChild(option);
+      hasFrames = true;
+    }
+  });
+
+  if (!hasFrames) {
+    const option = document.createElement('option');
+    option.value = '';
+    option.innerText = '该节点下无相关报文';
+    frameSelect.appendChild(option);
+    document.getElementById('signalSection').style.display = 'none';
+    document.getElementById('hexResult').innerText = '--';
+    return;
+  }
+  renderSignals();
+}
+
+/* 信号控件 HTML */
+function getSignalControlHTML(sig, encData, mode) {
+  let quickBtnsHTML = '';
+  if (encData && encData.logicals.length > 0) {
+    quickBtnsHTML = `<div class="quick-btn-group" data-sig="${sig.name}">`;
+    encData.logicals.forEach(opt => {
+      const dispVal = mode === 'hex' ? opt.val.toString(16).toUpperCase() : opt.val;
+      quickBtnsHTML += `<button class="quick-btn" type="button" data-val="${opt.val}"
+        onmousedown="event.preventDefault()"
+        onclick="setQuickVal('${sig.name}', ${opt.val})">[${dispVal}] ${opt.text}</button>`;
+    });
+    quickBtnsHTML += `</div>`;
+  }
+
+  let inputHTML = '';
+  const isMultiByte = sig.len > 8 && sig.len % 8 === 0;
+  const enterHandler = `onkeydown="if(event.key==='Enter'){event.preventDefault();handleEnterKey(this);}"`;
+
+  if (mode === 'dec') {
+    if (isMultiByte) {
+      const byteCount = sig.len / 8;
+      inputHTML = '<div class="multi-byte-container">';
+      for (let i = byteCount - 1; i >= 0; i--) {
+        inputHTML += `
+          <div class="byte-item">
+            <input type="text" id="input_${sig.name}_dec_b${i}" maxlength="3"
+                   inputmode="numeric" autocomplete="off"
+                   onfocus="this.select()" ${enterHandler}
+                   oninput="handleDecByteInput(this)" placeholder="0">
+            <span>B${i}</span>
+          </div>`;
+      }
+      inputHTML += '</div>';
+    } else {
+      inputHTML = `<input type="text" class="input-number" id="input_${sig.name}_dec"
+                    inputmode="numeric" autocomplete="off"
+                    onfocus="this.select()" ${enterHandler}
+                    oninput="handleDecInput(this, ${sig.len})" placeholder="输入十进制">`;
+    }
+  } else {
+    if (isMultiByte) {
+      const byteCount = sig.len / 8;
+      inputHTML = '<div class="multi-byte-container">';
+      for (let i = byteCount - 1; i >= 0; i--) {
+        inputHTML += `
+          <div class="byte-item">
+            <input type="text" id="input_${sig.name}_b${i}" maxlength="2"
+                   inputmode="text" autocomplete="off"
+                   autocapitalize="characters" autocorrect="off" spellcheck="false"
+                   onfocus="this.select()" ${enterHandler}
+                   oninput="handleHexInput(this)" placeholder="00">
+            <span>B${i}</span>
+          </div>`;
+      }
+      inputHTML += '</div>';
+    } else {
+      const hexLen = Math.ceil(sig.len / 4);
+      inputHTML = `<input type="text" class="input-number" id="input_${sig.name}_hex"
+                    maxlength="${hexLen}" inputmode="text" autocomplete="off"
+                    autocapitalize="characters" autocorrect="off" spellcheck="false"
+                    onfocus="this.select()" ${enterHandler}
+                    oninput="handleHexInput(this)" placeholder="输入十六进制">`;
+    }
+  }
+
+  return `<div class="input-container">${inputHTML}${quickBtnsHTML}</div>`;
+}
+
+function renderSignals() {
+  currentFrameName = document.getElementById('frameSelect').value;
+  if (!currentFrameName) return;
+
+  const frame = ldfData.frames[currentFrameName];
+  const container = document.getElementById('signalContainer');
+  const byteContainer = document.getElementById('byteContainer');
+
+  const titleEl = document.getElementById('frameTitle');
+  titleEl.innerHTML = `信号设置 · ${currentFrameName} <span style="font-size: 12px; background: var(--primary-soft); color: var(--primary); padding: 3px 10px; border-radius: 999px; font-weight: 600;">${frame.id}</span>`;
+
+  document.getElementById('signalSection').style.display = 'block';
+  document.getElementById('reservedBitsSection').style.display = 'block';
+
+  container.innerHTML = '';
+  byteContainer.innerHTML = '';
+
+  currentFrameLength = frame.length;
+  usedBitsMap = new Array(currentFrameLength * 8).fill(false);
+  reservedBits = {};
+
+  frame.signals.forEach(sig => {
+    for (let i = 0; i < sig.len; i++) {
+      const bitPos = sig.start + i;
+      if (bitPos < usedBitsMap.length) usedBitsMap[bitPos] = true;
+    }
+  });
+
+  for (let b = 0; b < currentFrameLength; b++) {
+    reservedBits[b] = {};
+    for (let bit = 0; bit < 8; bit++) {
+      const globalBitPos = b * 8 + bit;
+      reservedBits[b][bit] = !usedBitsMap[globalBitPos];
+    }
+  }
+
+  const frag = document.createDocumentFragment();
+  frame.signals.forEach(sig => {
+    const card = document.createElement('div');
+    card.id = `card_${sig.name}`;
+    card.className = 'signal-card';
+
+    const encName = ldfData.representations[sig.name];
+    const encData = encName ? ldfData.encodings[encName] : null;
+    const mode = signalModes[sig.name] || 'hex';
+
+    card.innerHTML = `
+      <div class="signal-header">
+        <div class="signal-title-area">
+          <span class="signal-name">${sig.name}</span>
+          <span class="signal-info">Start ${sig.start} · ${sig.len}bit</span>
+        </div>
+        <button class="btn-toggle-mode" onclick="toggleRadix('${sig.name}')" id="btn_mode_${sig.name}">
+          ${mode === 'hex' ? 'HEX' : 'DEC'}
+        </button>
+      </div>
+      ${getSignalControlHTML(sig, encData, mode)}
+    `;
+    frag.appendChild(card);
+  });
+  container.appendChild(frag);
+
+  const byteFrag = document.createDocumentFragment();
+  for (let b = 0; b < currentFrameLength; b++) {
+    const byteRow = document.createElement('div');
+    byteRow.className = 'byte-row';
+    byteRow.innerHTML = `<div class="byte-label">Byte ${b}</div>`;
+    const bitGroup = document.createElement('div');
+    bitGroup.className = 'bit-group';
+
+    for (let bit = 7; bit >= 0; bit--) {
+      const globalBitPos = b * 8 + bit;
+      const isUsed = usedBitsMap[globalBitPos];
+      const btn = document.createElement('div');
+      btn.className = `bit-btn ${isUsed ? 'used' : ''}`;
+      btn.innerText = `b${bit}`;
+      btn.title = isUsed ? '已被信号占用' : '点击切换';
+      if (!isUsed) {
+        if (reservedBits[b][bit]) btn.classList.add('active');
+        btn.onclick = () => toggleReservedBit(b, bit, btn);
+      }
+      bitGroup.appendChild(btn);
+    }
+    byteRow.appendChild(bitGroup);
+    byteFrag.appendChild(byteRow);
+  }
+  byteContainer.appendChild(byteFrag);
+
+  scheduleEncode();
+}
+
+/* ================= 进制切换 ================= */
+function toggleRadix(sigName) {
+  const currentVal = readSignalValue(sigName);
+  const mode = signalModes[sigName] || 'hex';
+  signalModes[sigName] = mode === 'hex' ? 'dec' : 'hex';
+  const newMode = signalModes[sigName];
+
+  const sig = ldfData.frames[currentFrameName].signals.find(s => s.name === sigName);
+  if (!sig) return;
+  const encName = ldfData.representations[sigName];
+  const encData = encName ? ldfData.encodings[encName] : null;
+
+  const card = document.getElementById(`card_${sigName}`);
+  if (!card) return;
+  const inputContainer = card.querySelector('.input-container');
+  if (inputContainer) {
+    inputContainer.outerHTML = getSignalControlHTML(sig, encData, newMode);
+  }
+
+  const btn = document.getElementById(`btn_mode_${sigName}`);
+  if (btn) btn.innerText = newMode === 'hex' ? 'HEX' : 'DEC';
+
+  writeSignalValue(sigName, currentVal);
+  scheduleEncode();
+}
+
+/* ================= 读写值 ================= */
+function readSignalValue(sigName) {
+  const sig = ldfData.signals[sigName];
+  if (!sig) return 0n;
+  const length = sig.length;
+  const mode = signalModes[sigName] || 'hex';
+  let rawValue = 0n;
+  const isMultiByte = length > 8 && length % 8 === 0;
+
+  if (mode === 'dec') {
+    if (isMultiByte) {
+      const byteCount = length / 8;
+      for (let i = byteCount - 1; i >= 0; i--) {
+        const el = document.getElementById(`input_${sigName}_dec_b${i}`);
+        const val = el && el.value ? parseInt(el.value, 10) : 0;
+        rawValue = (rawValue << 8n) | BigInt(val || 0);
+      }
+    } else {
+      const el = document.getElementById(`input_${sigName}_dec`);
+      if (el && el.value) rawValue = BigInt(parseInt(el.value, 10) || 0);
+    }
+  } else {
+    if (isMultiByte) {
+      const byteCount = length / 8;
+      for (let i = byteCount - 1; i >= 0; i--) {
+        const el = document.getElementById(`input_${sigName}_b${i}`);
+        const val = el && el.value ? parseInt(el.value, 16) : 0;
+        rawValue = (rawValue << 8n) | BigInt(val || 0);
+      }
+    } else {
+      const el = document.getElementById(`input_${sigName}_hex`);
+      if (el && el.value) rawValue = BigInt(parseInt(el.value, 16) || 0);
+    }
+  }
+
+  const maxVal = (1n << BigInt(length)) - 1n;
+  return rawValue & maxVal;
+}
+
+function writeSignalValue(sigName, rawValue) {
+  const sig = ldfData.signals[sigName];
+  if (!sig) return;
+  const length = sig.length;
+  const mode = signalModes[sigName] || 'hex';
+  const maxVal = (1n << BigInt(length)) - 1n;
+  rawValue = rawValue & maxVal;
+  const isMultiByte = length > 8 && length % 8 === 0;
+
+  if (mode === 'dec') {
+    if (isMultiByte) {
+      const byteCount = length / 8;
+      for (let i = 0; i < byteCount; i++) {
+        const el = document.getElementById(`input_${sigName}_dec_b${i}`);
+        if (el) {
+          const bVal = (rawValue >> BigInt(i * 8)) & 0xFFn;
+          el.value = bVal.toString(10);
+        }
+      }
+    } else {
+      const el = document.getElementById(`input_${sigName}_dec`);
+      if (el) el.value = rawValue.toString(10);
+    }
+  } else {
+    if (isMultiByte) {
+      const byteCount = length / 8;
+      for (let i = 0; i < byteCount; i++) {
+        const el = document.getElementById(`input_${sigName}_b${i}`);
+        if (el) {
+          const bVal = (rawValue >> BigInt(i * 8)) & 0xFFn;
+          el.value = bVal.toString(16).toUpperCase().padStart(2, '0');
+        }
+      }
+    } else {
+      const el = document.getElementById(`input_${sigName}_hex`);
+      if (el) {
+        const hexStr = rawValue.toString(16).toUpperCase();
+        const hexLen = Math.ceil(length / 4);
+        el.value = hexStr.padStart(hexLen, '0');
+      }
+    }
+  }
+
+  updateQuickBtns(sigName, rawValue);
+}
+
+/* ================= 输入处理 ================= */
+function focusNextByte(inputEl) {
+  const container = inputEl.closest('.multi-byte-container');
+  if (!container) return;
+  const inputs = Array.from(container.querySelectorAll('input'));
+  const idx = inputs.indexOf(inputEl);
+  if (idx >= 0 && idx < inputs.length - 1) {
+    const next = inputs[idx + 1];
+    next.focus();
+    next.select();
+  }
+}
+
+function handleEnterKey(inputEl) {
+  const container = inputEl.closest('.multi-byte-container');
+  if (container) {
+    focusNextByte(inputEl);
+  } else {
+    inputEl.blur();
+  }
+}
+
+function handleDecInput(inputEl, sigLen) {
+  let valStr = inputEl.value.replace(/[^0-9]/g, '');
+  if (valStr === '') {
+    inputEl.value = '';
+  } else {
+    const maxVal = (1n << BigInt(sigLen)) - 1n;
+    const val = BigInt(valStr);
+    if (val > maxVal) {
+      inputEl.value = maxVal.toString();
+      inputEl.classList.add('invalid');
+      setTimeout(() => inputEl.classList.remove('invalid'), 500);
+    } else {
+      inputEl.value = valStr;
+      inputEl.classList.remove('invalid');
+    }
+  }
+
+  const sigName = inputEl.id.replace('input_', '').replace('_dec', '');
+  updateQuickBtns(sigName, readSignalValue(sigName));
+  scheduleEncode();
+}
+
+function handleDecByteInput(inputEl) {
+  let valStr = inputEl.value.replace(/[^0-9]/g, '');
+  if (valStr === '') {
+    inputEl.value = '';
+  } else {
+    const val = parseInt(valStr, 10);
+    if (val > 255) {
+      inputEl.value = '255';
+      inputEl.classList.add('invalid');
+      setTimeout(() => inputEl.classList.remove('invalid'), 500);
+    } else {
+      inputEl.value = valStr;
+      inputEl.classList.remove('invalid');
+    }
+  }
+
+  if (inputEl.value.length >= 3) {
+    focusNextByte(inputEl);
+  }
+
+  const id = inputEl.id;
+  const sigName = id.split('_dec_b')[0].replace('input_', '');
+  if (sigName) {
+    updateQuickBtns(sigName, readSignalValue(sigName));
+    scheduleEncode();
+  }
+}
+
+function handleHexInput(inputEl) {
+  const valStr = inputEl.value.replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+  inputEl.value = valStr;
+
+  if (valStr.length >= 2 && inputEl.id.includes('_b')) {
+    focusNextByte(inputEl);
+  }
+
+  const id = inputEl.id;
+  let sigName = '';
+  if (id.includes('_hex')) {
+    sigName = id.replace('input_', '').replace('_hex', '');
+  } else if (id.includes('_b')) {
+    sigName = id.split('_b')[0].replace('input_', '');
+  }
+
+  if (sigName) {
+    updateQuickBtns(sigName, readSignalValue(sigName));
+    scheduleEncode();
+  }
+}
+
+function setQuickVal(sigName, rawVal) {
+  writeSignalValue(sigName, BigInt(rawVal));
+  scheduleEncode();
+}
+
+function updateQuickBtns(sigName, rawValue) {
+  const container = document.querySelector(`.quick-btn-group[data-sig="${sigName}"]`);
+  if (!container) return;
+  const btns = container.querySelectorAll('.quick-btn');
+  btns.forEach(btn => {
+    const btnVal = BigInt(btn.getAttribute('data-val'));
+    btn.classList.toggle('active', btnVal === rawValue);
+  });
+}
+
+/* ================= 位操作 ================= */
+function toggleReservedBit(byteIdx, bitIdx, btn) {
+  reservedBits[byteIdx][bitIdx] = !reservedBits[byteIdx][bitIdx];
+  btn.classList.toggle('active', reservedBits[byteIdx][bitIdx]);
+  scheduleEncode();
+}
+
+function setAllReservedBits(val) {
+  const boolVal = val === 1;
+  for (let b = 0; b < currentFrameLength; b++) {
+    for (let bit = 0; bit < 8; bit++) {
+      const globalBitPos = b * 8 + bit;
+      if (!usedBitsMap[globalBitPos]) {
+        reservedBits[b][bit] = boolVal;
+      }
+    }
+  }
+  document.querySelectorAll('.bit-btn:not(.used)').forEach(btn => {
+    btn.classList.toggle('active', boolVal);
+  });
+  scheduleEncode();
+}
+
+/* ================= 组包 ================= */
+let encodeScheduled = false;
+function scheduleEncode() {
+  if (encodeScheduled) return;
+  encodeScheduled = true;
+  requestAnimationFrame(() => {
+    encodeScheduled = false;
+    encode();
+  });
+}
+
+function encode() {
+  const frame = ldfData.frames[currentFrameName];
+  if (!frame) return;
+
+  const buffer = new Uint8Array(currentFrameLength);
+
+  for (let b = 0; b < currentFrameLength; b++) {
+    for (let bit = 0; bit < 8; bit++) {
+      if (reservedBits[b] && reservedBits[b][bit]) {
+        buffer[b] |= (1 << bit);
+      }
+    }
+  }
+
+  frame.signals.forEach(sig => {
+    let rawValue = readSignalValue(sig.name);
+    const maxVal = (1n << BigInt(sig.len)) - 1n;
+    rawValue = rawValue & maxVal;
+
+    for (let i = 0; i < sig.len; i++) {
+      const bit = Number((rawValue >> BigInt(i)) & 1n);
+      const targetBit = sig.start + i;
+      const byteIndex = Math.floor(targetBit / 8);
+      const bitIndex = targetBit % 8;
+      if (byteIndex < currentFrameLength) {
+        buffer[byteIndex] |= (bit << bitIndex);
+      }
+    }
+  });
+
+  const hexStr = Array.from(buffer).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+  document.getElementById('hexResult').innerText = hexStr;
+}
+
+function resetValues() {
+  const frame = ldfData.frames[currentFrameName];
+  if (!frame) return;
+
+  frame.signals.forEach(sig => {
+    writeSignalValue(sig.name, 0n);
+    const card = document.getElementById(`card_${sig.name}`);
+    if (card) {
+      card.querySelectorAll('.invalid').forEach(el => el.classList.remove('invalid'));
+    }
+  });
+
+  for (let b = 0; b < currentFrameLength; b++) {
+    for (let bit = 0; bit < 8; bit++) {
+      const globalBitPos = b * 8 + bit;
+      if (!usedBitsMap[globalBitPos]) reservedBits[b][bit] = true;
+    }
+  }
+
+  document.querySelectorAll('#byteContainer .byte-row').forEach((row, b) => {
+    row.querySelectorAll('.bit-btn').forEach((btn, idx) => {
+      const bit = 7 - idx;
+      const globalBitPos = b * 8 + bit;
+      if (!usedBitsMap[globalBitPos]) {
+        btn.classList.toggle('active', reservedBits[b][bit]);
+      }
+    });
+  });
+
+  scheduleEncode();
+}
+
+/* ================= 复制 ================= */
+function copyHex() {
+  let hexText = document.getElementById('hexResult').innerText;
+  if (hexText === '--' || !currentFrameName) return;
+
+  const includeId = document.getElementById('chkIncludeId').checked;
+  if (includeId && ldfData.frames[currentFrameName]) {
+    hexText = `[${ldfData.frames[currentFrameName].id}] ${hexText}`;
+  }
+
+  const done = () => {
+    const btn = document.getElementById('copyBtn');
+    const originalText = btn.innerText;
+    btn.innerText = '已复制';
+    btn.style.background = 'var(--success)';
+    setTimeout(() => {
+      btn.innerText = originalText;
+      btn.style.background = '';
+    }, 1200);
+  };
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(hexText).then(done).catch(() => fallbackCopy(hexText, done));
+  } else {
+    fallbackCopy(hexText, done);
+  }
+}
+
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); done(); } catch(e) {}
+  document.body.removeChild(ta);
+}
+
+/* ================= 标签切换 ================= */
+function switchTab(tabId) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+  document.getElementById(`tab-${tabId}`).classList.add('active');
+  document.getElementById(`tabBtn${tabId.charAt(0).toUpperCase() + tabId.slice(1)}`).classList.add('active');
+  document.getElementById('builderResultBox').style.display = tabId === 'builder' ? 'flex' : 'none';
+}
+
+/* ================= 报文解析 ================= */
+function populateDecodeSelect() {
+  const select = document.getElementById('decodeFrameSelect');
+  select.innerHTML = '';
+  Object.keys(ldfData.frames).forEach(name => {
+    const frame = ldfData.frames[name];
+    const option = document.createElement('option');
+    option.value = name;
+    option.innerText = `${name} [${frame.id}] (${frame.length}B)`;
+    select.appendChild(option);
+  });
+  renderDecodeView();
+}
+
+function renderDecodeView() {
+  const frameName = document.getElementById('decodeFrameSelect').value;
+  if (!frameName) return;
+
+  const frame = ldfData.frames[frameName];
+  const frameLen = frame.length;
+
+  // 动态更新输入框提示（按报文真实长度）与宽松模式提示
+  const inputEl = document.getElementById('decodeInput');
+  if (inputEl) {
+    const sample = [];
+    for (let i = 0; i < frameLen; i++) {
+      sample.push(((i + 1) & 0xFF).toString(16).toUpperCase().padStart(2, '0'));
+    }
+    inputEl.placeholder = `输入 ${frameLen} 字节 HEX，例如：${sample.join(' ')}（不足自动补0，超出自动截断）`;
+    inputEl.maxLength = 999; // 允许超长输入，交给 executeDecode 宽松处理
+    inputEl.value = '';
+  }
+
+  const hintEl = document.getElementById('decodeHint');
+  if (hintEl) hintEl.innerText = '';
+
+  document.getElementById('decodeSignalContainer').innerHTML = '';
+  document.getElementById('decodeByteContainer').innerHTML = '';
+
+  const container = document.getElementById('decodeSignalContainer');
+  const frag = document.createDocumentFragment();
+
+  frame.signals.forEach(sig => {
+    const card = document.createElement('div');
+    card.className = 'decode-card';
+    card.id = `decode_card_${sig.name}`;
+    card.innerHTML = `
+      <div class="decode-card-header">
+        <span class="signal-name">${sig.name}</span>
+        <span class="signal-info">Start ${sig.start} · ${sig.len}bit</span>
+      </div>
+      <div class="decode-val-row"><span>HEX</span><span id="dec_res_hex_${sig.name}">-</span></div>
+      <div class="decode-val-row"><span>DEC</span><span id="dec_res_dec_${sig.name}">-</span></div>
+      <div class="decode-val-row desc-row" id="dec_res_desc_${sig.name}" style="display:none;">
+        <span>含义</span><span>-</span>
+      </div>`;
+    frag.appendChild(card);
+  });
+  container.appendChild(frag);
+}
+
+function clearDecode() {
+  document.getElementById('decodeInput').value = '';
+  document.getElementById('decodeHint').innerText = '';
+  renderDecodeView();
+}
+
+function validateDecodeInput(inputEl) {
+  inputEl.value = inputEl.value.toUpperCase().replace(/[^0-9A-F ]/g, '');
+  // 用户重新输入后清空历史提示
+  const hintEl = document.getElementById('decodeHint');
+  if (hintEl) hintEl.innerText = '';
+}
+
+function executeDecode() {
+  const frameName = document.getElementById('decodeFrameSelect').value;
+  if (!frameName) return;
+
+  const frame = ldfData.frames[frameName];
+  const frameLen = frame.length;            // 报文真实长度
+  const targetChars = frameLen * 2;         // 目标 HEX 字符数
+  const totalBits = frameLen * 8;
+
+  const inputEl = document.getElementById('decodeInput');
+  const hintEl = document.getElementById('decodeHint');
+
+  // 宽松模式：去掉空格
+  let hex = inputEl.value.replace(/\s+/g, '').toUpperCase();
+
+  if (hex.length === 0) {
+    alert('请输入 HEX 数据');
+    return;
+  }
+  if (!/^[0-9A-F]+$/.test(hex)) {
+    alert('输入包含非法字符，仅允许 0-9 / A-F');
+    return;
+  }
+
+  // 奇数长度：末尾补一个 0 使成偶数（每个字节 2 个字符）
+  if (hex.length % 2 !== 0) {
+    hex += '0';
+  }
+
+  // 宽松处理：超出截断，不足自动补 0
+  let hintMsg = '';
+  if (hex.length > targetChars) {
+    hex = hex.slice(0, targetChars);
+    hintMsg = `⚠ 输入超出 ${frameLen} 字节，已自动截断多余部分`;
+  } else if (hex.length < targetChars) {
+    hex = hex.padEnd(targetChars, '0');
+    hintMsg = `输入不足 ${frameLen} 字节，已在末尾自动补 0`;
+  }
+
+  // 回写到输入框，让用户看到实际参与解析的数据
+  inputEl.value = hex.match(/.{1,2}/g).join(' ');
+  if (hintEl) hintEl.innerText = hintMsg;
+
+  // 构造 buffer
+  const buffer = new Uint8Array(frameLen);
+  for (let i = 0; i < frameLen; i++) {
+    buffer[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16) || 0;
+  }
+
+  const usedBits = new Array(totalBits).fill(false);
+
+  frame.signals.forEach(sig => {
+    let rawValue = 0n;
+    for (let i = 0; i < sig.len; i++) {
+      const targetBit = sig.start + i;
+      const byteIndex = Math.floor(targetBit / 8);
+      const bitIndex = targetBit % 8;
+      if (byteIndex < frameLen) {
+        if (targetBit < totalBits) usedBits[targetBit] = true;
+        const bit = (buffer[byteIndex] >> bitIndex) & 1;
+        rawValue |= (BigInt(bit) << BigInt(i));
+      }
+    }
+
+    const elHex = document.getElementById(`dec_res_hex_${sig.name}`);
+    const elDec = document.getElementById(`dec_res_dec_${sig.name}`);
+    const elDesc = document.getElementById(`dec_res_desc_${sig.name}`);
+
+    if (elHex && elDec) {
+      const hexStr = rawValue.toString(16).toUpperCase();
+      const hexLen = Math.ceil(sig.len / 4);
+      elHex.innerText = '0x' + hexStr.padStart(hexLen, '0');
+      elDec.innerText = rawValue.toString(10);
+
+      const encName = ldfData.representations[sig.name];
+      const encData = encName ? ldfData.encodings[encName] : null;
+      let descStr = '';
+
+      if (encData && encData.logicals) {
+        const matchOpt = encData.logicals.find(o => BigInt(o.val) === rawValue);
+        if (matchOpt) {
+          descStr = matchOpt.text;
+          if (elDesc) elDesc.style.display = 'flex';
+        } else if (elDesc) {
+          elDesc.style.display = 'none';
+        }
+      } else if (elDesc) {
+        elDesc.style.display = 'none';
+      }
+
+      if (elDesc) {
+        const spanDesc = elDesc.querySelector('span:last-child');
+        if (spanDesc) spanDesc.innerText = descStr;
+      }
+    }
+  });
+
+  const byteContainer = document.getElementById('decodeByteContainer');
+  byteContainer.innerHTML = '';
+  const frag = document.createDocumentFragment();
+
+  for (let b = 0; b < frameLen; b++) {
+    const byteRow = document.createElement('div');
+    byteRow.className = 'byte-row';
+    byteRow.innerHTML = `<div class="byte-label">Byte ${b}</div>`;
+    const bitGroup = document.createElement('div');
+    bitGroup.className = 'bit-group';
+
+    for (let bit = 7; bit >= 0; bit--) {
+      const globalBitPos = b * 8 + bit;
+      const isUsed = usedBits[globalBitPos];
+      const bitVal = (buffer[b] >> bit) & 1;
+      const btn = document.createElement('div');
+      btn.className = `decode-bit-btn val-${bitVal} ${isUsed ? 'used' : ''}`;
+      btn.innerText = `b${bit}`;
+      btn.title = isUsed ? `占用位，值: ${bitVal}` : `保留位，值: ${bitVal}`;
+      bitGroup.appendChild(btn);
+    }
+    byteRow.appendChild(bitGroup);
+    frag.appendChild(byteRow);
+  }
+  byteContainer.appendChild(frag);
+}
+
+/* ================= 彩蛋 ================= */
+let isHeartEnabled = false;
+let lastHeartTime = 0;
+const eggTrigger = document.getElementById('easterEggTrigger');
+
+eggTrigger.addEventListener('dblclick', () => {
+  isHeartEnabled = !isHeartEnabled;
+  if (isHeartEnabled) {
+    document.addEventListener('mousemove', spawnHeart);
+    eggTrigger.style.color = '#ff69b4';
+  } else {
+    document.removeEventListener('mousemove', spawnHeart);
+    eggTrigger.style.color = '';
+    document.querySelectorAll('.heart-emoji').forEach(el => el.remove());
+  }
+});
+
+function spawnHeart(e) {
+  const now = Date.now();
+  if (now - lastHeartTime < 60) return;
+  lastHeartTime = now;
+
+  const heart = document.createElement('div');
+  heart.className = 'heart-emoji';
+  const size = 16 + Math.random() * 20;
+  const offsetX = (Math.random() - 0.5) * 30;
+  const offsetY = (Math.random() - 0.5) * 30;
+
+  heart.style.left = (e.clientX + offsetX) + 'px';
+  heart.style.top = (e.clientY + offsetY) + 'px';
+  heart.style.fontSize = size + 'px';
+
+  const hearts = ['❤️', '💖', '💕', '💗'];
+  heart.innerText = hearts[Math.floor(Math.random() * hearts.length)];
+
+  document.body.appendChild(heart);
+  setTimeout(() => heart.remove(), 1000);
+}
+</script>
+</body>
+</html>
